@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-os.environ.setdefault("OPENROUTER_API_KEY", "test-key")
+os.environ.setdefault("LLM_API_KEY", "test-key")
 os.environ.setdefault("DECISION_LOG_ENABLED", "false")
 
 from app.schemas import (  # noqa: E402

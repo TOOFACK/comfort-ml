@@ -7,7 +7,7 @@ import json
 import structlog
 from pydantic import ValidationError
 
-from app.llm.client import OpenRouterClient, OpenRouterError
+from app.llm.client import LLMClient, LLMClientError
 from app.schemas.output import ComfortDecision, Recommendation
 
 log = structlog.get_logger(__name__)
@@ -29,7 +29,7 @@ def _parse_raw(raw: str) -> ComfortDecision:
 
 
 async def call_and_parse(
-    client: OpenRouterClient, messages: list[dict[str, str]]
+    client: LLMClient, messages: list[dict[str, str]]
 ) -> tuple[ComfortDecision, str]:
     """
     Возвращает (decision, raw_llm_output).
@@ -38,7 +38,7 @@ async def call_and_parse(
     """
     try:
         raw = await client.chat(messages)
-    except OpenRouterError as e:
+    except LLMClientError as e:
         log.error("llm_unreachable", error=str(e))
         return _fallback_decision("LLM недоступна, безопасный fallback."), ""
 
@@ -59,7 +59,7 @@ async def call_and_parse(
         ]
         try:
             raw2 = await client.chat(retry_messages)
-        except OpenRouterError as e2:
+        except LLMClientError as e2:
             log.error("llm_retry_unreachable", error=str(e2))
             return _fallback_decision(
                 "LLM не ответила корректно, безопасный fallback."

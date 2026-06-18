@@ -2,7 +2,8 @@
 
 Сервис рекомендаций комфорта для системы умного дома (`diplom_mirea_vps`).
 По контексту комнаты возвращает рекомендуемое действие. Внутри — вызов LLM
-через OpenRouter + детерминированный rule-engine поверх ответа модели.
+через + детерминированный rule-engine
+поверх ответа модели.
 
 Место в архитектуре:
 
@@ -13,8 +14,7 @@ context-service → comfort-ml → scenario-service → edge-bridge → Pi
 ## Стек
 
 - Python 3.11+, FastAPI, Pydantic v2, httpx, structlog
-- LLM: OpenRouter, модель по умолчанию `google/gemini-2.5-flash`
-  (~$0.0007 за запрос, latency ~1–3 s)
+- LLM: внешняя чат-модель
 - Деплой: отдельный контейнер на VPS
 
 ## Структура
@@ -28,7 +28,7 @@ comfort-ml/
 │   │   ├── input.py         # ContextRequest
 │   │   └── output.py        # ComfortDecision
 │   ├── llm/
-│   │   ├── client.py        # OpenRouter (httpx + retry)
+│   │   ├── client.py        # LLM API client (httpx + retry)
 │   │   ├── prompt.py        # SYSTEM_PROMPT + few-shot
 │   │   └── parser.py        # JSON → ComfortDecision (+ retry)
 │   ├── rules/
@@ -44,8 +44,9 @@ comfort-ml/
 
 | Переменная | Дефолт | Назначение |
 |---|---|---|
-| `OPENROUTER_API_KEY` | — | API-ключ OpenRouter (обязательно) |
-| `OPENROUTER_MODEL` | `google/gemini-2.5-flash` | модель |
+| `LLM_API_KEY` | — | API-ключ внешней LLM (обязательно) |
+| `LLM_MODEL` | `google/gemini-2.5-flash` | модель |
+| `LLM_BASE_URL` | `https://your-llm-provider.example/api/v1` | базовый URL совместимого LLM API |
 | `LLM_TIMEOUT_SECONDS` | `15` | таймаут запроса |
 | `LLM_TEMPERATURE` | `0.2` | температура |
 | `LLM_MAX_RETRIES` | `2` | сетевые ретраи + exponential backoff |
@@ -62,7 +63,7 @@ comfort-ml/
 # через uv
 uv venv -p 3.11
 uv pip install -e ".[dev]"
-export OPENROUTER_API_KEY=sk-or-v1-...
+export LLM_API_KEY=sk-or-v1-...
 .venv/bin/uvicorn app.main:app --reload
 ```
 
@@ -73,7 +74,7 @@ export OPENROUTER_API_KEY=sk-or-v1-...
 ```
 
 Покрыто: схемы, snapshot-сборка промпта, все 4 правила safety,
-e2e через мок OpenRouter (5 кейсов: cold / hot / comfort / window_open /
+e2e через мок внешнего LLM API (5 кейсов: cold / hot / comfort / window_open /
 recent manual action).
 
 ## Docker
@@ -81,7 +82,7 @@ recent manual action).
 ```bash
 docker build -t comfort-ml .
 docker run --rm -p 8000:8000 \
-  -e OPENROUTER_API_KEY=sk-or-v1-... \
+  -e LLM_API_KEY=sk-or-v1-... \
   -v $(pwd)/logs:/app/logs \
   comfort-ml
 ```
@@ -156,7 +157,7 @@ curl -s http://localhost:8000/predict \
 ## Pipeline решения
 
 1. `build_messages(req)` — system prompt + 3 few-shot + текущий запрос.
-2. `OpenRouterClient.chat` — вызов с `response_format=json_object`,
+2. `LLMClient.chat` — вызов с `response_format=json_object`,
    `temperature=0.2`, до 2 ретраев на 5xx/timeout/429 с экспоненциальным
    backoff.
 3. `call_and_parse` — `json.loads` + `ComfortDecision(**raw)`.
@@ -186,7 +187,7 @@ curl -s http://localhost:8000/predict \
 | `google/gemini-2.5-flash` ← дефолт | ~$0.00076 |
 | `anthropic/claude-haiku-4.5` | ~$0.0021 |
 
-> **Важно:** все `:free`-варианты на OpenRouter (`gemma:free`, `qwen:free`,
+> **Важно:** многие `:free`-варианты (`gemma:free`, `qwen:free`,
 > `llama:free` …) часто возвращают `429` "rate-limited upstream" даже на
 > платном аккаунте. Для прода держим платный flash.
 

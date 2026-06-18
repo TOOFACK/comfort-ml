@@ -1,4 +1,4 @@
-"""HTTP-клиент к OpenRouter chat.completions с ретраями."""
+"""HTTP-клиент к совместимому chat.completions API с ретраями."""
 
 from __future__ import annotations
 
@@ -12,11 +12,11 @@ from app.config import settings
 log = structlog.get_logger(__name__)
 
 
-class OpenRouterError(RuntimeError):
+class LLMClientError(RuntimeError):
     pass
 
 
-class OpenRouterClient:
+class LLMClient:
     def __init__(
         self,
         *,
@@ -28,9 +28,9 @@ class OpenRouterClient:
         temperature: float | None = None,
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
-        self.api_key = api_key if api_key is not None else settings.openrouter_api_key
-        self.model = model or settings.openrouter_model
-        self.base_url = (base_url or settings.openrouter_base_url).rstrip("/")
+        self.api_key = api_key if api_key is not None else settings.llm_api_key
+        self.model = model or settings.llm_model
+        self.base_url = (base_url or settings.llm_base_url).rstrip("/")
         self.timeout = timeout if timeout is not None else settings.llm_timeout_seconds
         self.max_retries = (
             max_retries if max_retries is not None else settings.llm_max_retries
@@ -45,7 +45,7 @@ class OpenRouterClient:
         if not self._external_client:
             await self._client.aclose()
 
-    async def __aenter__(self) -> "OpenRouterClient":
+    async def __aenter__(self) -> "LLMClient":
         return self
 
     async def __aexit__(self, *_: object) -> None:
@@ -55,8 +55,8 @@ class OpenRouterClient:
         return {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
-            "HTTP-Referer": settings.openrouter_referer,
-            "X-Title": settings.openrouter_title,
+            "HTTP-Referer": settings.llm_referer,
+            "X-Title": settings.llm_title,
         }
 
     async def chat(self, messages: list[dict[str, str]]) -> str:
@@ -75,19 +75,19 @@ class OpenRouterClient:
                     url, json=payload, headers=self._headers()
                 )
                 if resp.status_code >= 500 or resp.status_code == 429:
-                    raise OpenRouterError(
+                    raise LLMClientError(
                         f"upstream {resp.status_code}: {resp.text[:200]}"
                     )
                 resp.raise_for_status()
                 data = resp.json()
                 choices = data.get("choices") or []
                 if not choices:
-                    raise OpenRouterError(f"empty choices: {data}")
+                    raise LLMClientError(f"empty choices: {data}")
                 content = choices[0].get("message", {}).get("content")
                 if not isinstance(content, str) or not content.strip():
-                    raise OpenRouterError(f"empty content: {data}")
+                    raise LLMClientError(f"empty content: {data}")
                 return content
-            except (httpx.TimeoutException, httpx.TransportError, OpenRouterError) as e:
+            except (httpx.TimeoutException, httpx.TransportError, LLMClientError) as e:
                 last_err = e
                 log.warning(
                     "llm_call_failed",
@@ -98,4 +98,4 @@ class OpenRouterClient:
                 if attempt >= self.max_retries:
                     break
                 await asyncio.sleep(2**attempt * 0.5)
-        raise OpenRouterError(f"openrouter call failed: {last_err}") from last_err
+        raise LLMClientError(f"llm call failed: {last_err}") from last_err

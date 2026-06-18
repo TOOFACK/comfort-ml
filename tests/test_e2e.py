@@ -65,7 +65,7 @@ def patched_client(monkeypatch):
 
         from app.llm import client as client_module
 
-        original_init = client_module.OpenRouterClient.__init__
+        original_init = client_module.LLMClient.__init__
 
         def patched_init(self, *args, **kwargs):
             kwargs["http_client"] = httpx.AsyncClient(
@@ -73,7 +73,7 @@ def patched_client(monkeypatch):
             )
             original_init(self, *args, **kwargs)
 
-        monkeypatch.setattr(client_module.OpenRouterClient, "__init__", patched_init)
+        monkeypatch.setattr(client_module.LLMClient, "__init__", patched_init)
         return TestClient(app), transport
 
     return factory

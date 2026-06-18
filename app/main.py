@@ -10,7 +10,7 @@ import structlog
 from fastapi import FastAPI, HTTPException
 
 from app.config import settings
-from app.llm.client import OpenRouterClient
+from app.llm.client import LLMClient
 from app.llm.parser import call_and_parse
 from app.llm.prompt import build_messages
 from app.logging.decision_log import DecisionLogger
@@ -30,11 +30,11 @@ log = structlog.get_logger("comfort-ml")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    app.state.llm_client = OpenRouterClient()
+    app.state.llm_client = LLMClient()
     app.state.decision_logger = DecisionLogger()
     log.info(
         "service_started",
-        model=settings.openrouter_model,
+        model=settings.llm_model,
         log_enabled=settings.decision_log_enabled,
     )
     try:
@@ -53,10 +53,8 @@ async def health() -> dict[str, str]:
 
 @app.post("/predict", response_model=ComfortDecision)
 async def predict(request: ContextRequest) -> ComfortDecision:
-    if not settings.openrouter_api_key:
-        raise HTTPException(
-            status_code=503, detail="OPENROUTER_API_KEY is not configured"
-        )
+    if not settings.llm_api_key:
+        raise HTTPException(status_code=503, detail="LLM_API_KEY is not configured")
 
     messages = build_messages(request)
     started = time.perf_counter()
